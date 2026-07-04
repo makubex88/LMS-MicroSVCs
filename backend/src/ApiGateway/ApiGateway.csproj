@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 24.1.0 is the latest stable (targets net8/net9; a net10 project consumes it fine).
+         25.x targets net10 but is still beta (25.0.0-beta.3) — switch when it goes stable. -->
+    <PackageReference Include="Ocelot" Version="24.1.0" />
+    <!-- Gateway validates JWTs itself; JwtBearer + IdentityModel.Tokens come from this package. -->
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.0" />
+  </ItemGroup>
+</Project>

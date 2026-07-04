@@ -1,0 +1,76 @@
+name: lms
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports: ["5672:5672", "15672:15672"]   # 15672 = management UI
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite
+    command: "azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0"
+    # Host ports remapped to 1001x to avoid clashing with a host Azurite on 10000-10002.
+    # Internal wiring is unchanged: other services still reach it at azurite:10000/1/2.
+    ports: ["10010:10000", "10011:10001", "10012:10002"]
+    volumes: ["azurite-data:/data"]
+
+  identity-api:
+    build: { context: ./backend, dockerfile: src/Identity.Api/Dockerfile }
+    environment:
+      - ASPNETCORE_URLS=http://+:8081
+      - JWT__KEY=${JWT__KEY}
+      - JWT__ISSUER=${JWT__ISSUER}
+      - JWT__AUDIENCE=${JWT__AUDIENCE}
+    volumes: ["identity-data:/data"]
+    expose: ["8081"]
+
+  lms-api:
+    build: { context: ./backend, dockerfile: src/Lms.Api/Dockerfile }
+    environment:
+      - ASPNETCORE_URLS=http://+:8082
+      - JWT__KEY=${JWT__KEY}
+      - JWT__ISSUER=${JWT__ISSUER}
+      - JWT__AUDIENCE=${JWT__AUDIENCE}
+      - AZURE_STORAGE_CONNECTION_STRING=${AZURE_STORAGE_CONNECTION_STRING}
+      - RABBITMQ__HOST=${RABBITMQ__HOST}
+      - RABBITMQ__USER=${RABBITMQ__USER}
+      - RABBITMQ__PASS=${RABBITMQ__PASS}
+    volumes: ["lms-data:/data"]
+    expose: ["8082"]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      azurite: { condition: service_started }
+
+  worker:
+    build: { context: ./backend, dockerfile: src/Lms.Worker/Dockerfile }
+    environment:
+      - AZURE_STORAGE_CONNECTION_STRING=${AZURE_STORAGE_CONNECTION_STRING}
+      - RABBITMQ__HOST=${RABBITMQ__HOST}
+      - RABBITMQ__USER=${RABBITMQ__USER}
+      - RABBITMQ__PASS=${RABBITMQ__PASS}
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      azurite: { condition: service_started }
+
+  gateway:
+    build: { context: ./backend, dockerfile: src/ApiGateway/Dockerfile }
+    environment:
+      - ASPNETCORE_URLS=http://+:8080
+      - JWT__KEY=${JWT__KEY}
+      - JWT__ISSUER=${JWT__ISSUER}
+      - JWT__AUDIENCE=${JWT__AUDIENCE}
+    ports: ["8080:8080"]
+    depends_on: [identity-api, lms-api]
+
+  web:
+    build: { context: ./frontend, dockerfile: Dockerfile }
+    ports: ["5173:80"]
+    depends_on: [gateway]
+
+volumes:
+  azurite-data:
+  identity-data:
+  lms-data:
